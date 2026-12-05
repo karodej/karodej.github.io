@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARCHIWUM</title>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #11110f;
+      color: #efeee8;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+    }
+
+    .stats-card {
+      width: 100%;
+      max-width: 420px;
+      padding: 28px;
+      border-radius: 16px;
+      background-color: #171713;
+      border: 1px solid rgba(239, 238, 232, 0.12);
+    }
+
+    .card-kicker {
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #8f8c84;
+      margin-bottom: 20px;
+    }
+
+    .visit-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .stat-item {
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .stat-label {
+      display: block;
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #8f8c84;
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      display: block;
+      font-size: 1.2rem;
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .last-user-blue { color: #9fd0df; }
+    .last-user-pink { color: #e0a5b2; }
+
+    #visit-counter {
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.7rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #8f8c84;
+    }
+  </style>
+</head>
+<body>
+
+  <section class="stats-card">
+    <div class="card-kicker">aktywność archiwum</div>
+
+        <span class="stat-label">wyświetlenia</span>
+        <span id="view-counts" class="stat-value">D: 0 | K: 0</span>
+      </div>
+    </div>
+
+    <p id="visit-counter"></p>
+  </section>
+
+  <script>
+    // ============================================================
+    // FIREBASE CONFIG
+    // ============================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAJr96Nb1ypYBY7fpqqkjHcuZjW7b6l74c",
+      authDomain: "naszeduo-1efce.firebaseapp.com",
+      projectId: "naszeduo-1efce",
+      storageBucket: "naszeduo-1efce.firebasestorage.app",
+      messagingSenderId: "504984499636",
+      appId: "1:504984499636:web:37ae30aba2fccaddfeaee1"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    // ============================================================
+    // VISIT COUNTER (lokalny)
+    // ============================================================
+    function initVisitCounter() {
+      const key = 'duoVisitCount';
+      let count = parseInt(localStorage.getItem(key) || 0) + 1;
+      localStorage.setItem(key, count);
+      const el = document.getElementById('visit-counter');
+      if (el) {
+        el.innerHTML = `TWÓJ LICZNIK WSPOMNIEŃ: <span style="color:#efeee8;">${count}</span>`;
+      }
+    }
+
+    // ============================================================
+    // VISITOR TRACKING (Firebase)
+    // ============================================================
+    function trackVisit() {
+      let user = sessionStorage.getItem('visitor_name');
+      if (!user) {
+        user = prompt('Kto przegląda stronę? (Damian / Karolina)');
+        if (user) sessionStorage.setItem('visitor_name', user);
+        else user = 'Anonim';
+      }
+
+      const key = user.toLowerCase();
+      if (key === 'damian' || key === 'karolina') {
+        db.collection('stats').doc(key).set({
+          name: user,
+          lastVisit: firebase.firestore.FieldValue.serverTimestamp(),
+          views: firebase.firestore.FieldValue.increment(1)
+        }, { merge: true });
+
+        db.collection('stats').doc('global').set({
+          lastPerson: user,
+          lastTime: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+    }
+
+    function listenToStats() {
+      db.collection('stats').onSnapshot(snapshot => {
+        let counts = { damian: 0, karolina: 0 };
+        let lastPerson = '...';
+        let lastTime = '';
+
+        snapshot.forEach(doc => {
+          const d = doc.data();
+          if (doc.id === 'damian') counts.damian = d.views || 0;
+          if (doc.id === 'karolina') counts.karolina = d.views || 0;
+          if (doc.id === 'global') {
+            lastPerson = d.lastPerson || '...';
+            if (d.lastTime) {
+              lastTime = d.lastTime.toDate().toLocaleTimeString('pl-PL', {
+                hour: '2-digit',
+                minute: '2-digit'
+              });
+            }
+          }
+        });
+
+        const vEl = document.getElementById('last-visitor');
+        if (vEl) {
+          vEl.innerText = lastTime ? `${lastPerson} (o ${lastTime})` : lastPerson;
+          vEl.className = 'stat-value ' + (lastPerson.toLowerCase() === 'damian' ? 'last-user-blue' : 'last-user-pink');
+        }
+
+        const cEl = document.getElementById('view-counts');
+        if (cEl) cEl.innerText = `D: ${counts.damian} | K: ${counts.karolina}`;
+      });
+    }
+
+    function logVisit() {
+      db.collection('historia_wizyt').add({
+        data: firebase.firestore.FieldValue.serverTimestamp(),
+        info: 'Wizyta gościa'
+      }).catch(console.error);
+    }
+
+    // ============================================================
+    // INIT
+    // ============================================================
+    window.onload = function() {
+      listenToStats();
+      initVisitCounter();
+
+      setTimeout(() => {
+        trackVisit();
+        logVisit();
+      }, 300);
+    };
+  </script>
+</body>
+</html>
